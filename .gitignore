@@ -1,0 +1,12 @@
+data/
+__pycache__/
+.venv/
+.env
+*.pyc
+dbt/target/
+dbt/logs/
+dbt/profiles.yml
+.coverage
+dbt/.user.yml
+dbt/dbt_packages/
+dbt/package-lock.yml
