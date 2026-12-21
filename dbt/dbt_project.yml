@@ -1,0 +1,40 @@
+name: insurance_ingestion
+version: "1.0.0"
+config-version: 2
+profile: insurance_ingestion
+
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+
+models:
+  insurance_ingestion:
+    staging:
+      +materialized: view
+      +schema: STAGING
+      +tags: [raw, stg]
+    raw_vault_membre:
+      +materialized: incremental
+      +full_refresh: false
+      +schema: RAW_VAULT_MEMBRE
+      +tags: [raw, mbr]
+    raw_vault_police:
+      +materialized: incremental
+      +full_refresh: false
+      +schema: RAW_VAULT_POLICE
+      +tags: [raw, pol]
+    raw_vault_sinistre:
+      +materialized: incremental
+      +full_refresh: false
+      +schema: RAW_VAULT_SINISTRE
+      +tags: [raw, sin]
+    business_vault_membre:
+      +materialized: view
+      +schema: BUSINESS_VAULT_MEMBRE
+      +tags: [bus, mbr]
+    im:
+      +materialized: incremental
+      +incremental_strategy: annule_remplace
+      +full_refresh: false
+      +schema: IM
+      +tags: [im]

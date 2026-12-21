@@ -1,0 +1,13 @@
+insurance_ingestion:
+  target: dev
+  outputs:
+    dev:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      user: "{{ env_var('SNOWFLAKE_USER') }}"
+      authenticator: "{{ env_var('SNOWFLAKE_AUTHENTICATOR', 'externalbrowser') }}"
+      role: R_TRANSFORM
+      database: INSURANCE_DEMO
+      warehouse: WH_DEMO
+      schema: STAGING
+      threads: 4
