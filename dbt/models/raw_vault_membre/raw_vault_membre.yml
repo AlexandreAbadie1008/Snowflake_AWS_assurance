@@ -1,0 +1,22 @@
+version: 2
+
+models:
+  - name: hub_mbr
+    columns:
+      - name: PK_MBR
+        data_tests: [unique, not_null]
+      - name: ID_MBR
+        data_tests: [unique, not_null]
+  - name: sat_mbr
+    data_tests:
+      - unique_grain:
+          columns: [PK_MBR, DT_INTEG]
+    columns:
+      - name: PK_MBR
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('hub_mbr')
+              field: PK_MBR
+      - name: ID_EMPREINTE
+        data_tests: [not_null]

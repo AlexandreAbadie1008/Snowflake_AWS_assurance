@@ -1,0 +1,36 @@
+version: 2
+
+models:
+  - name: hub_sin
+    columns:
+      - name: PK_SIN
+        data_tests: [unique, not_null]
+      - name: ID_SIN
+        data_tests: [unique, not_null]
+  - name: lnk_pol_sin
+    columns:
+      - name: PK_POL_SIN
+        data_tests: [unique, not_null]
+      - name: PK_POL
+        data_tests:
+          - relationships:
+              to: ref('hub_pol')
+              field: PK_POL
+      - name: PK_SIN
+        data_tests:
+          - relationships:
+              to: ref('hub_sin')
+              field: PK_SIN
+  - name: sat_sin
+    data_tests:
+      - unique_grain:
+          columns: [PK_SIN, DT_INTEG]
+    columns:
+      - name: PK_SIN
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('hub_sin')
+              field: PK_SIN
+      - name: ID_EMPREINTE
+        data_tests: [not_null]
