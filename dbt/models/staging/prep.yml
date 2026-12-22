@@ -1,0 +1,80 @@
+version: 2
+
+models:
+  - name: prep_mbr
+    description: Membres typés et renommés selon les préfixes ID_, CD_, LB_, DT_.
+    columns:
+      - name: ID_MBR
+        data_tests: [not_null]
+      - name: CD_REGION
+        data_tests:
+          - accepted_values:
+              values: [IDF, ARA, PACA, OCC, NAQ, HDF, GES, BRE]
+  - name: prep_pol
+    description: Polices typées et renommées (ID_, CD_, DT_, MT_).
+    columns:
+      - name: ID_POL
+        data_tests: [not_null]
+      - name: ID_MBR
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('prep_mbr')
+              field: ID_MBR
+      - name: CD_FORMULE
+        data_tests:
+          - accepted_values:
+              values: [ESSENTIEL, CONFORT, PREMIUM]
+  - name: prep_sin
+    description: Sinistres typés et renommés (ID_, CD_, DT_, MT_, FG_). Les montants incohérents sont signalés par FG_MT_INCOH, jamais supprimés.
+    columns:
+      - name: ID_SIN
+        data_tests: [not_null]
+      - name: ID_POL
+        data_tests:
+          - relationships:
+              to: ref('prep_pol')
+              field: ID_POL
+      - name: CD_TYPE_ACTE
+        data_tests:
+          - accepted_values:
+              values: [CONSULTATION, PHARMACIE, OPTIQUE, DENTAIRE, HOSPITALISATION]
+      - name: FG_MT_INCOH
+        data_tests:
+          - accepted_values:
+              values: ['O', 'N']
+
+unit_tests:
+  - name: prep_mbr_renames_and_types_columns
+    model: prep_mbr
+    given:
+      - input: source('raw', 'members')
+        rows:
+          - {member_id: M1, birth_date: '1980-01-01', region: IDF, email: m1@example.invalid, _loaded_at: '2025-01-01 08:00:00', _file: members_1.csv}
+          - {member_id: null, birth_date: '1990-01-01', region: OCC, email: x@example.invalid, _loaded_at: '2025-01-01 08:00:00', _file: members_1.csv}
+    expect:
+      rows:
+        - {ID_MBR: M1, DT_NAIS: '1980-01-01', CD_REGION: IDF, LB_EMAIL: m1@example.invalid, LB_FICHIER: members_1.csv, DT_INTEG: '2025-01-01 08:00:00'}
+
+  - name: prep_pol_renames_and_types_columns
+    model: prep_pol
+    given:
+      - input: source('raw', 'contracts')
+        rows:
+          - {contract_id: C1, member_id: M1, plan: CONFORT, start_date: '2024-03-01', monthly_premium: 45.5, _loaded_at: '2025-01-01 08:00:00', _file: contracts_1.csv}
+          - {contract_id: C2, member_id: null, plan: PREMIUM, start_date: '2024-03-01', monthly_premium: 90, _loaded_at: '2025-01-01 08:00:00', _file: contracts_1.csv}
+    expect:
+      rows:
+        - {ID_POL: C1, ID_MBR: M1, CD_FORMULE: CONFORT, DT_DEB_POL: '2024-03-01', MT_PRIME_MENS: 45.5, LB_FICHIER: contracts_1.csv, DT_INTEG: '2025-01-01 08:00:00'}
+
+  - name: prep_sin_flags_inconsistent_amounts_without_dropping_them
+    model: prep_sin
+    given:
+      - input: source('raw', 'claims')
+        rows:
+          - {claim_id: CL1, contract_id: C1, act_type: PHARMACIE, claim_date: '2025-01-10', billed_amount: 20, reimbursed_amount: 10, _loaded_at: '2025-01-11 08:00:00', _file: a.csv}
+          - {claim_id: CL2, contract_id: C1, act_type: PHARMACIE, claim_date: '2025-01-10', billed_amount: 10, reimbursed_amount: 12, _loaded_at: '2025-01-11 08:00:00', _file: a.csv}
+    expect:
+      rows:
+        - {ID_SIN: CL1, ID_POL: C1, CD_TYPE_ACTE: PHARMACIE, DT_SIN: '2025-01-10', MT_FACT: 20, MT_REMB: 10, FG_MT_INCOH: 'N', LB_FICHIER: a.csv, DT_INTEG: '2025-01-11 08:00:00'}
+        - {ID_SIN: CL2, ID_POL: C1, CD_TYPE_ACTE: PHARMACIE, DT_SIN: '2025-01-10', MT_FACT: 10, MT_REMB: 12, FG_MT_INCOH: 'O', LB_FICHIER: a.csv, DT_INTEG: '2025-01-11 08:00:00'}

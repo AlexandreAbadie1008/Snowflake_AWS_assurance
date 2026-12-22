@@ -1,0 +1,36 @@
+version: 2
+
+models:
+  - name: hub_pol
+    columns:
+      - name: PK_POL
+        data_tests: [unique, not_null]
+      - name: ID_POL
+        data_tests: [unique, not_null]
+  - name: lnk_mbr_pol
+    columns:
+      - name: PK_MBR_POL
+        data_tests: [unique, not_null]
+      - name: PK_MBR
+        data_tests:
+          - relationships:
+              to: ref('hub_mbr')
+              field: PK_MBR
+      - name: PK_POL
+        data_tests:
+          - relationships:
+              to: ref('hub_pol')
+              field: PK_POL
+  - name: sat_pol
+    data_tests:
+      - unique_grain:
+          columns: [PK_POL, DT_INTEG]
+    columns:
+      - name: PK_POL
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('hub_pol')
+              field: PK_POL
+      - name: ID_EMPREINTE
+        data_tests: [not_null]
