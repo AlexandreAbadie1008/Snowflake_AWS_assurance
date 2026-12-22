@@ -1,0 +1,20 @@
+version: 2
+
+models:
+  - name: im_mbr_pol
+    description: Information Mart membre / police (sinistres cohérents uniquement), construit depuis le Raw Vault.
+    columns:
+      - name: PK_MBR_POL
+        data_tests: [unique, not_null]
+      - name: NB_SIN
+        data_tests: [not_null]
+  - name: im_sin_mens
+    description: Information Mart de sinistralité mensuelle par région, formule et type d'acte, construit depuis le Raw Vault.
+    data_tests:
+      - unique_grain:
+          columns: [DT_MOIS_SIN, CD_REGION, CD_FORMULE, CD_TYPE_ACTE]
+    columns:
+      - name: DT_MOIS_SIN
+        data_tests: [not_null]
+      - name: NB_SIN
+        data_tests: [not_null]
