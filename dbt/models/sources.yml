@@ -1,0 +1,15 @@
+version: 2
+
+sources:
+  - name: raw
+    database: INSURANCE_DEMO
+    schema: RAW
+    config:
+      loaded_at_field: _loaded_at
+      freshness:
+        warn_after: {count: 1, period: day}
+        error_after: {count: 3, period: day}
+    tables:
+      - name: members
+      - name: contracts
+      - name: claims
