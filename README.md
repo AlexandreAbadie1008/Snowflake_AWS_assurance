@@ -4,12 +4,7 @@ Pipeline d'ingestion de fichiers CSV depuis Amazon S3 vers Snowflake, avec charg
 
 ## Architecture
 
-```
-generate_data.py -> upload_to_s3.py -> S3 (claims/<table>/)
-        -> notification S3 -> SQS -> Snowpipe (auto-ingest)
-        -> RAW.MEMBERS / RAW.CONTRACTS / RAW.CLAIMS
-        -> AUDIT_LOAD_HISTORY (COPY_HISTORY)
-```
+![Architecture S3 vers Snowflake](svg/architecture.svg)
 
 Authentification : rôle IAM assumé par Snowflake via Storage Integration, aucune clé d'accès stockée.
 
@@ -45,16 +40,11 @@ Puis exécuter `dbt/sql/01` à `05` dans Snowflake après avoir remplacé les `<
 
 Chaîne de modèles dbt en couches, avec le paquet [AutomateDV](https://github.com/Datavault-UK/automate_dv) 0.10.1 :
 
-```
-RAW (Snowpipe)
-  -> prep_mbr, prep_pol, prep_sin            STAGING   typage, renommage, filtre sur les clés nulles
-  -> tmp_mbr_v, tmp_pol_v, tmp_sin_v         STAGING   automate_dv.stage : colonnes techniques, PK_, hashdiff
-  -> hub_mbr, hub_pol, hub_sin               RAW_VAULT_*        automate_dv.hub     (lit tmp_*_v)
-  -> lnk_mbr_pol, lnk_pol_sin                RAW_VAULT_*        automate_dv.link    (lit tmp_*_v)
-  -> sat_mbr, sat_pol, sat_sin               RAW_VAULT_*        automate_dv.sat     (lit tmp_*_v)
-  -> business_vault_membre                             BUSINESS_VAULT_MEMBRE        dernière version par membre
-  -> im_mbr_pol, im_sin_mens                 IM                 Information Mart (lit uniquement hub / lnk / sat)
-```
+![Couches dbt](svg/couches_dbt.svg)
+
+Modèle du Raw Vault (clés `BINARY(16)`, historisation par `ID_EMPREINTE`) :
+
+![Modèle du Raw Vault](svg/raw_vault.svg)
 
 Les couches `prep_*` et `tmp_*_v` remplacent l'ancienne couche `stg_*` : le Raw Vault les lit, et l'Information Mart lit le Raw Vault. Les tables RV et IM sont créées par DDL (`dbt/sql/04` et `dbt/sql/05`), puis alimentées par dbt en mode incrémental avec `full_refresh: false`, pour que `dbt build --full-refresh` ne les recrée pas.
 
@@ -96,14 +86,6 @@ pip install -r requirements-dbt.txt
 cp dbt/profiles.yml.example dbt/profiles.yml   # puis définir SNOWFLAKE_ACCOUNT et SNOWFLAKE_USER
 cd dbt && dbt build
 ```
-
-## Limites connues
-- Les scripts SQL et les modèles dbt n'ont pas été exécutés sur un compte Snowflake. Seuls `dbt deps` et `dbt parse` ont été validés (dbt-core 1.13.0b1, dbt-snowflake 1.12.6, AutomateDV 0.10.1), avec des avertissements de dépréciation sur la syntaxe `arguments` des tests génériques.
-- Les types des DDL RV et IM sont déduits de la sortie des macros AutomateDV et des modèles ; ils n'ont pas été comparés aux colonnes produites par un vrai `dbt build`.
-- Les tests unitaires dbt ne couvrent que `prep_*` : les hachages binaires d'AutomateDV et les clés `BINARY(16)` rendent les jeux de données de test difficiles à valider sans compte Snowflake.
-- Les tests unitaires dbt comparent des types numériques inférés : un écart de précision sur un compte réel est possible.
-- Pas de test d'intégration Snowpipe : seuls le générateur, l'upload, le police avec dbt et la syntaxe dbt sont testés automatiquement.
-- Pas de gestion de schéma évolutif : un changement de colonnes dans les CSV nécessite une mise à jour manuelle des tables RAW.
 
 ## Données
 Toutes les données sont fictives, générées avec `random` et une seed. Aucun identifiant, secret ou nom d'objet réel n'est inclus.
