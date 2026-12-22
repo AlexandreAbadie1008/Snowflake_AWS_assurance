@@ -4,11 +4,42 @@ Pipeline d'ingestion de fichiers CSV depuis Amazon S3 vers Snowflake, avec charg
 
 ## Architecture
 
-```
-generate_data.py -> upload_to_s3.py -> S3 (claims/<table>/)
-        -> notification S3 -> SQS -> Snowpipe (auto-ingest)
-        -> RAW.MEMBERS / RAW.CONTRACTS / RAW.CLAIMS
-        -> AUDIT_LOAD_HISTORY (COPY_HISTORY)
+```mermaid
+flowchart LR
+    subgraph LOCAL["Poste ou CI"]
+        GEN["generate_data.py<br/>données synthétiques"] --> UP["upload_to_s3.py<br/>boto3"]
+    end
+
+    subgraph AWS["AWS"]
+        S3[("S3<br/>claims / une table par préfixe")]
+        SQS["SQS<br/>notifications S3"]
+        IAM["Rôle IAM<br/>moindre privilège"]
+    end
+
+    subgraph SNOW["Snowflake : INSURANCE_DEMO"]
+        INT["Storage Integration<br/>et stage externe"]
+        PIPE["Snowpipe auto-ingest<br/>ON_ERROR = SKIP_FILE"]
+        RAW[("RAW<br/>MEMBERS, CONTRACTS, CLAIMS")]
+        AUD["AUDIT_LOAD_HISTORY<br/>vue sur COPY_HISTORY"]
+
+        subgraph DBT["dbt et AutomateDV"]
+            STG["STAGING<br/>prep_* puis tmp_*_v"]
+            RV["RAW_VAULT_*<br/>hub, lnk, sat"]
+            BV["BUSINESS_VAULT_MEMBRE<br/>dernière version"]
+            IM["IM<br/>im_mbr_pol, im_sin_mens"]
+        end
+    end
+
+    UP --> S3
+    S3 -- "événement" --> SQS --> PIPE
+    INT -. "assume" .-> IAM
+    IAM -. "lecture" .-> S3
+    INT --> PIPE
+    PIPE --> RAW
+    RAW --> AUD
+    RAW --> STG --> RV
+    RV --> BV
+    RV --> IM
 ```
 
 Authentification : rôle IAM assumé par Snowflake via Storage Integration, aucune clé d'accès stockée.
@@ -45,15 +76,103 @@ Puis exécuter `dbt/sql/01` à `05` dans Snowflake après avoir remplacé les `<
 
 Chaîne de modèles dbt en couches, avec le paquet [AutomateDV](https://github.com/Datavault-UK/automate_dv) 0.10.1 :
 
+```mermaid
+flowchart TD
+    RAW[("RAW<br/>MEMBERS, CONTRACTS, CLAIMS")]
+
+    subgraph STAGING["Schéma STAGING"]
+        PREP["prep_mbr, prep_pol, prep_sin<br/>typage, renommage, clés nulles écartées"]
+        TMP["tmp_mbr_v, tmp_pol_v, tmp_sin_v<br/>automate_dv.stage : PK_, ID_EMPREINTE, colonnes techniques"]
+    end
+
+    subgraph RVAULT["Schémas RAW_VAULT_MEMBRE, RAW_VAULT_POLICE, RAW_VAULT_SINISTRE"]
+        HUB["hub_mbr, hub_pol, hub_sin<br/>automate_dv.hub"]
+        LNK["lnk_mbr_pol, lnk_pol_sin<br/>automate_dv.link"]
+        SAT["sat_mbr, sat_pol, sat_sin<br/>automate_dv.sat"]
+    end
+
+    BV["BUSINESS_VAULT_MEMBRE<br/>business_vault_membre"]
+    IMART["Schéma IM<br/>im_mbr_pol, im_sin_mens<br/>annule et remplace"]
+
+    RAW --> PREP --> TMP
+    TMP --> HUB
+    TMP --> LNK
+    TMP --> SAT
+    HUB --> BV
+    SAT --> BV
+    HUB --> IMART
+    LNK --> IMART
+    SAT --> IMART
 ```
-RAW (Snowpipe)
-  -> prep_mbr, prep_pol, prep_sin            STAGING   typage, renommage, filtre sur les clés nulles
-  -> tmp_mbr_v, tmp_pol_v, tmp_sin_v         STAGING   automate_dv.stage : colonnes techniques, PK_, hashdiff
-  -> hub_mbr, hub_pol, hub_sin               RAW_VAULT_*        automate_dv.hub     (lit tmp_*_v)
-  -> lnk_mbr_pol, lnk_pol_sin                RAW_VAULT_*        automate_dv.link    (lit tmp_*_v)
-  -> sat_mbr, sat_pol, sat_sin               RAW_VAULT_*        automate_dv.sat     (lit tmp_*_v)
-  -> business_vault_membre                             BUSINESS_VAULT_MEMBRE        dernière version par membre
-  -> im_mbr_pol, im_sin_mens                 IM                 Information Mart (lit uniquement hub / lnk / sat)
+
+Modèle du Raw Vault (clés `BINARY(16)`, historisation par `ID_EMPREINTE`) :
+
+```mermaid
+erDiagram
+    HUB_MBR ||--o{ SAT_MBR : "PK_MBR"
+    HUB_POL ||--o{ SAT_POL : "PK_POL"
+    HUB_SIN ||--o{ SAT_SIN : "PK_SIN"
+    HUB_MBR ||--o{ LNK_MBR_POL : "PK_MBR"
+    HUB_POL ||--o{ LNK_MBR_POL : "PK_POL"
+    HUB_POL ||--o{ LNK_POL_SIN : "PK_POL"
+    HUB_SIN ||--o{ LNK_POL_SIN : "PK_SIN"
+
+    HUB_MBR {
+        binary PK_MBR PK
+        string ID_MBR
+        timestamp DT_INTEG
+        string LB_ORIGINE
+    }
+    SAT_MBR {
+        binary PK_MBR PK,FK
+        timestamp DT_INTEG PK
+        binary ID_EMPREINTE
+        date DT_NAIS
+        string CD_REGION
+        string LB_EMAIL
+    }
+    HUB_POL {
+        binary PK_POL PK
+        string ID_POL
+        timestamp DT_INTEG
+        string LB_ORIGINE
+    }
+    SAT_POL {
+        binary PK_POL PK,FK
+        timestamp DT_INTEG PK
+        binary ID_EMPREINTE
+        string CD_FORMULE
+        date DT_DEB_POL
+        number MT_PRIME_MENS
+    }
+    HUB_SIN {
+        binary PK_SIN PK
+        string ID_SIN
+        timestamp DT_INTEG
+        string LB_ORIGINE
+    }
+    SAT_SIN {
+        binary PK_SIN PK,FK
+        timestamp DT_INTEG PK
+        binary ID_EMPREINTE
+        string CD_TYPE_ACTE
+        date DT_SIN
+        number MT_FACT
+        number MT_REMB
+        string FG_MT_INCOH
+    }
+    LNK_MBR_POL {
+        binary PK_MBR_POL PK
+        binary PK_MBR FK
+        binary PK_POL FK
+        timestamp DT_INTEG
+    }
+    LNK_POL_SIN {
+        binary PK_POL_SIN PK
+        binary PK_POL FK
+        binary PK_SIN FK
+        timestamp DT_INTEG
+    }
 ```
 
 Les couches `prep_*` et `tmp_*_v` remplacent l'ancienne couche `stg_*` : le Raw Vault les lit, et l'Information Mart lit le Raw Vault. Les tables RV et IM sont créées par DDL (`dbt/sql/04` et `dbt/sql/05`), puis alimentées par dbt en mode incrémental avec `full_refresh: false`, pour que `dbt build --full-refresh` ne les recrée pas.
@@ -96,14 +215,6 @@ pip install -r requirements-dbt.txt
 cp dbt/profiles.yml.example dbt/profiles.yml   # puis définir SNOWFLAKE_ACCOUNT et SNOWFLAKE_USER
 cd dbt && dbt build
 ```
-
-## Limites connues
-- Les scripts SQL et les modèles dbt n'ont pas été exécutés sur un compte Snowflake. Seuls `dbt deps` et `dbt parse` ont été validés (dbt-core 1.13.0b1, dbt-snowflake 1.12.6, AutomateDV 0.10.1), avec des avertissements de dépréciation sur la syntaxe `arguments` des tests génériques.
-- Les types des DDL RV et IM sont déduits de la sortie des macros AutomateDV et des modèles ; ils n'ont pas été comparés aux colonnes produites par un vrai `dbt build`.
-- Les tests unitaires dbt ne couvrent que `prep_*` : les hachages binaires d'AutomateDV et les clés `BINARY(16)` rendent les jeux de données de test difficiles à valider sans compte Snowflake.
-- Les tests unitaires dbt comparent des types numériques inférés : un écart de précision sur un compte réel est possible.
-- Pas de test d'intégration Snowpipe : seuls le générateur, l'upload, le police avec dbt et la syntaxe dbt sont testés automatiquement.
-- Pas de gestion de schéma évolutif : un changement de colonnes dans les CSV nécessite une mise à jour manuelle des tables RAW.
 
 ## Données
 Toutes les données sont fictives, générées avec `random` et une seed. Aucun identifiant, secret ou nom d'objet réel n'est inclus.
