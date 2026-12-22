@@ -1,0 +1,7 @@
+version: 2
+
+models:
+  - name: business_vault_membre
+    columns:
+      - name: PK_MBR
+        data_tests: [unique, not_null]
